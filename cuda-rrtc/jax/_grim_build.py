@@ -94,7 +94,14 @@ def _traced_spheres(ctx, t, space: str, ee_joints: tuple[int, ...] = (), edge=No
     import mantis
     from grim.motion import _build
 
-    from . import _mantis_algorithms as algs
+    from pathlib import Path
+    try:
+        from . import _mantis_algorithms as algs
+    except ImportError:  # loaded by file path (importlib spec), not as a package
+        import sys
+        sys.path.insert(0, str(Path(__file__).parent))
+        import _mantis_algorithms as algs
+
     mr = _grim.motion_robot(ctx["robot"])
     link, local = t["sphere_link_idx"].reshape(-1).astype(int), t["sphere_local"].reshape(-1, 3)
     clink = t["coarse_sphere_link_idx"].reshape(-1).astype(int)
@@ -132,17 +139,19 @@ def _traced_spheres(ctx, t, space: str, ee_joints: tuple[int, ...] = (), edge=No
                             for i, n in enumerate(model.joint_names)))
     if ee_joints:
         tsr += ("#define PRRAX_TRACED_TSR 1\n"
-               "// e2 = |d|^2 of constraint end-effector e at cfg; g (configuration order) the LM step.\n"
-               "__device__ __forceinline__ float tsr_step_traced(int e, const float* cfg, const float* con,\n"
-               "                                                 float lam, float* g_cfg) {\n"
-               + load_q +
-               "    float e2 = 0.f, g[mantis::robots::prrax_spheres::n_q];\n"
-               "    switch (e) {\n"
-               + "".join(f"    case {i}: mantis::robots::prrax_spheres::prrax_tsr_step_{i}_thread<float>(q, con, &lam, &e2, g); break;\n"
-                         for i in range(len(ee_joints)))
-               + "    }\n"
-               + "".join(f"    g_cfg[{mr.actuated_names.index(n)}] = g[{i}];\n" for i, n in enumerate(model.joint_names))
-               + "    return e2;\n}\n")
+                "// e2 = |d|^2 of constraint end-effector e at cfg; g (configuration order) the LM step.\n"
+                "__device__ __forceinline__ float tsr_step_traced(int e, const float* cfg, const float* con,\n"
+                "                                                 float lam, float* g_cfg) {\n"
+                + load_q +
+                "    float e2 = 0.f, g[mantis::robots::prrax_spheres::n_q];\n"
+                "    switch (e) {\n"
+                + "".join(
+                    f"    case {i}: mantis::robots::prrax_spheres::prrax_tsr_step_{i}_thread<float>(q, con, &lam, &e2, g); break;\n"
+                    for i in range(len(ee_joints)))
+                + "    }\n"
+                + "".join(
+                    f"    g_cfg[{mr.actuated_names.index(n)}] = g[{i}];\n" for i, n in enumerate(model.joint_names))
+                + "    return e2;\n}\n")
     if frames:
         gather = load_q + "    mantis::robots::prrax_spheres::prrax_sphere_frames_thread<float>(q, X);\n"
     if edge is not None:
@@ -154,23 +163,26 @@ def _traced_spheres(ctx, t, space: str, ee_joints: tuple[int, ...] = (), edge=No
                 f"constexpr int edge_tables = {f'{fn}_tables<float>()' if coop else 0};\n"
                 f"constexpr int edge_smem = {f'{fn}_smem' if coop else 0};\n"
                 "__device__ __forceinline__ void edge_load_tables(float* tb, int rank, int size) {"
-                + (f" {fn}_load_tables<float>(tb, rank, size);" if coop else " (void)tb; (void)rank; (void)size;") + " }\n"
-                "// margin <= 0: waypoint base + t * delta (configuration order) collides with the padded world.\n"
-                "__device__ __forceinline__ void edge_margin(const float* base, const float* delta, float t,\n"
-                "    const float* ws, const float* wc, const float* wb, const float* wh, float* m, float* s, const float* tables) {\n"
-                "    float qm[mantis::robots::prrax_spheres::n_q], dm[mantis::robots::prrax_spheres::n_q];\n"
-                + "".join(f"    qm[{i}] = base[{mr.actuated_names.index(n)}]; dm[{i}] = delta[{mr.actuated_names.index(n)}];\n"
-                          for i, n in enumerate(model.joint_names))
+                + (
+                    f" {fn}_load_tables<float>(tb, rank, size);" if coop else " (void)tb; (void)rank; (void)size;") + " }\n"
+                                                                                                                      "// margin <= 0: waypoint base + t * delta (configuration order) collides with the padded world.\n"
+                                                                                                                      "__device__ __forceinline__ void edge_margin(const float* base, const float* delta, float t,\n"
+                                                                                                                      "    const float* ws, const float* wc, const float* wb, const float* wh, float* m, float* s, const float* tables) {\n"
+                                                                                                                      "    float qm[mantis::robots::prrax_spheres::n_q], dm[mantis::robots::prrax_spheres::n_q];\n"
+                + "".join(
+                    f"    qm[{i}] = base[{mr.actuated_names.index(n)}]; dm[{i}] = delta[{mr.actuated_names.index(n)}];\n"
+                    for i, n in enumerate(model.joint_names))
                 + (f"    {fn}<float>(qm, dm, &t, ws, wc, wb, wh, m, s, tables);\n" if coop else
                    f"    (void)s; (void)tables;\n    {fn}<float>(qm, dm, &t, ws, wc, wb, wh, m);\n")
                 + "}\n")
     slot = {j: s for s, j in enumerate(frames)}
 
-    def table(lk, lc, r):   # rows: frame slot, centre (3), radius
+    def table(lk, lc, r):  # rows: frame slot, centre (3), radius
         return np.concatenate([np.array([slot.get(int(j), nf) for j in lk], np.float32).reshape(-1, 1),
                                lc.astype(np.float32), np.asarray(r, np.float32).reshape(-1, 1)], 1)
+
     return (src + "namespace prrax {\n"
-            f"constexpr int n_fused_frames = {nf};\n"
+                  f"constexpr int n_fused_frames = {nf};\n"
             + _table(space, "float", "kFusedSphere", table(link, local, t["sphere_radius"]))
             + _table(space, "float", "kFusedCoarse", table(clink, clocal, t["coarse_sphere_radius"])) +
             "__device__ __forceinline__ void fused_frames(const float* cfg, float* X) {\n"
@@ -237,7 +249,7 @@ def _validate_fk(robot, n_frames: int, name: str, n: int = 256, tol: float = 1e-
     hi = np.asarray(robot.joints.upper_limits, np.float32)
     q = rng.uniform(lo, hi, size=(n, lo.shape[0])).astype(np.float32)
     T = np.asarray(fk(name, n_frames, q))
-    ref = np.asarray(jax.vmap(robot.forward_kinematics)(jnp.asarray(q)))   # (n, n_links, 7)
+    ref = np.asarray(jax.vmap(robot.forward_kinematics)(jnp.asarray(q)))  # (n, n_links, 7)
     pj = np.asarray(robot.links.parent_joint_indices)
     links = np.flatnonzero(pj >= 0)
     got = T[:, pj[links]]

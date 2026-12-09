@@ -1,7 +1,9 @@
 .vscode/
+.idea/
 .venv/
 .ruff_cache/
 .claude/
+*.egg-info
 __pycache__/
 cuda-rrtc.*.so
 cuda-rrtc/jax/__pycache__/*
