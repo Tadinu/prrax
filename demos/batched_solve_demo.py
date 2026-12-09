@@ -26,7 +26,6 @@ except ImportError as e:
 from prrax.jax import prrtc_plan_batch
 from prrax.jax.utils import load_vamp_problem, build_prrtc_collision_context, config_collision_report
 
-
 RESOURCE_ROOT = Path(__file__).resolve().parents[1] / "pyroffi" / "resources"
 PANDA_URDF = RESOURCE_ROOT / "panda" / "panda_spherized.urdf"
 
@@ -118,9 +117,9 @@ def visualize_batched_trees(robot, urdf, results, obstacles=None, hz: float = 10
             obs_centroids.append(np.asarray(tm.centroid, dtype=np.float32))
             server.scene.add_mesh_trimesh(f"/world/obstacles/obj_{i}", mesh=tm)
 
-    server.scene.add_transform_controls("/ctrl/key",  position=(1.5,  -1.5, 2.5), scale=0.4)
-    server.scene.add_label("/ctrl/key/label",  "Key light")
-    server.scene.add_transform_controls("/ctrl/fill", position=(-1.5,  0.5, 1.5), scale=0.4)
+    server.scene.add_transform_controls("/ctrl/key", position=(1.5, -1.5, 2.5), scale=0.4)
+    server.scene.add_label("/ctrl/key/label", "Key light")
+    server.scene.add_transform_controls("/ctrl/fill", position=(-1.5, 0.5, 1.5), scale=0.4)
     server.scene.add_label("/ctrl/fill/label", "Fill light")
 
     server.scene.add_light_directional(
@@ -252,7 +251,7 @@ def main():
     parser.add_argument("--max-iterations", type=int, default=5000)
     parser.add_argument("--step-size", type=float, default=0.5)
     parser.add_argument("--num-new-samples", type=int, default=64)
-    parser.add_argument("--no-viz", action="store_true")
+    parser.add_argument("--no-viz", action="store_true", default=True)
     parser.add_argument(
         "--jit-trace",
         action="store_true",
@@ -313,17 +312,17 @@ def main():
     goals = jnp.broadcast_to(goal_config, (args.batch_size, 1, n_act))
 
     plan_kwargs = dict(return_trees=True,
-        start_configs=starts,
-        goal_configs=goals,
-        max_iterations=args.max_iterations,
-        step_size=args.step_size,
-        num_new_samples=args.num_new_samples,
-        dynamic_domain=False,
-        min_vals=jnp.array(lo, dtype=jnp.float32),
-        max_vals=jnp.array(hi, dtype=jnp.float32),
-        collision_context=collision_context,
-        jit_trace=args.jit_trace,
-    )
+                       start_configs=starts,
+                       goal_configs=goals,
+                       max_iterations=args.max_iterations,
+                       step_size=args.step_size,
+                       num_new_samples=args.num_new_samples,
+                       dynamic_domain=False,
+                       min_vals=jnp.array(lo, dtype=jnp.float32),
+                       max_vals=jnp.array(hi, dtype=jnp.float32),
+                       collision_context=collision_context,
+                       jit_trace=args.jit_trace,
+                       )
 
     print(f"\nWarmup solve (batch={args.batch_size}) — pays JIT compile + FFI registration...")
     t_warm = time.perf_counter()

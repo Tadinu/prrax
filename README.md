@@ -17,7 +17,11 @@ git clone https://github.com/commalab/pyroffi ../pyroffi-grim
 pip install -e ../pyroffi-grim
 bash ../pyroffi-grim/build_kernels/build_cricket.sh   # GRiM's trace compiler
 ln -sfn ../pyroffi-grim pyroffi                       # robot resources used by tests, demos, benchmarks
-pip install -e ".[test]"                              # the `prrax` package (sources in cuda-rrtc/)
+
+cd GRiM
+pip install -e external/crocket
+pip install -e external/GRiD
+pip install -e .
 ```
 
 ```python
